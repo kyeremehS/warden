@@ -4,7 +4,7 @@ Last updated: 2026-12-08
 
 ## Current phase
 
-Phase 0: Scaffold — complete. Next: Phase 1 (Foundations).
+Phase 1: Foundations — in progress.
 
 Phases are milestone-based and defined in `docs/roadmap.md`; each also exists
 as a GitHub milestone on this repo.
@@ -21,7 +21,7 @@ as a GitHub milestone on this repo.
 | Policy engine | Stub | `evaluate()` interface only; no rules |
 | Tool gateway | Stub | Interface only |
 | Connectors | Not started | v1 target: cloud audit logs + one identity provider |
-| DB schema/migrations | Not started | Entity list defined in `packages/db/README.md` |
+| DB schema/migrations | Done | 11 tables via drizzle; row-level security for tenant isolation; isolation test passes |
 | Dashboard | Placeholder | Static landing page only |
 | Agents (Detector/Tester/Responder) | Not started | Package layout only |
 | Evals | Not started | Directory + process docs only |
@@ -33,13 +33,15 @@ as a GitHub milestone on this repo.
 - [x] Orchestrator state machine with allowed transitions + tests
 - [x] Audit log hash-chain verification
 - [x] Infra: docker-compose with Postgres and Redis
+- [x] Postgres schema + migrations for the eight core entities (issue #1)
 
 ## Next up
 
-- [ ] Postgres schema + migrations for the eight core entities
-- [ ] Policy engine rules: scope check, tier check, rate limits, time windows
-- [ ] Scope model: signed document format and verification
-- [ ] One connector: cloud audit logs
+- [ ] Policy engine rules: scope check, tier check, rate limits, time windows (issue #2)
+- [ ] Scope model: signed document format and verification (issue #3)
+- [ ] Tool gateway execution path (issue #4)
+- [ ] Audit log write path (issue #5)
+- [ ] Dashboard shell (issue #6)
 - [ ] Queue integration (Postgres-backed or Redis streams) for events and tasks
 
 ## Metrics to start tracking (from design doc)
