@@ -4,7 +4,10 @@ Last updated: 2026-12-08
 
 ## Current phase
 
-Phase 1: Foundations (weeks 1-3) — not started in code beyond scaffolding.
+Phase 0: Scaffold — complete. Next: Phase 1 (Foundations).
+
+Phases are milestone-based and defined in `docs/roadmap.md`; each also exists
+as a GitHub milestone on this repo.
 
 ## Status
 
