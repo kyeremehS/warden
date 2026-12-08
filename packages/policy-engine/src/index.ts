@@ -5,6 +5,8 @@ import type {
   ToolCall,
 } from "@warden/shared";
 
+export * from "./scope.js";
+
 export type { Action, Asset, Scope, ToolCall };
 
 export type PolicyVerdict =
