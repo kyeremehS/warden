@@ -119,6 +119,37 @@ test("jobs are not claimable before run_at", async () => {
   }
 });
 
+test("stale consumer cannot complete a job re-claimed by another consumer", async () => {
+  const sql = postgres(URL, { max: 2 });
+  try {
+    await clean(sql);
+    const job = await enqueueJob(sql, {
+      queue: "test-aba",
+      type: "triage",
+      payload: {},
+    });
+    await claimJobs(sql, { queue: "test-aba", consumer: "worker-a" });
+    await sql`
+      UPDATE jobs SET claimed_at = now() - interval '10 minutes'
+      WHERE id = ${job.id}
+    `;
+    await reclaimStaleJobs(sql, 300);
+    await claimJobs(sql, { queue: "test-aba", consumer: "worker-b" });
+
+    const completedByStale = await completeJob(sql, job.id, "worker-a");
+    assert.equal(completedByStale, false);
+
+    const failedByStale = await failJob(sql, job.id, "stale", 0, "worker-a");
+    assert.equal(failedByStale, null);
+
+    const completedByOwner = await completeJob(sql, job.id, "worker-b");
+    assert.equal(completedByOwner, true);
+  } finally {
+    await clean(sql);
+    await sql.end();
+  }
+});
+
 test("stale claimed jobs are reclaimed", async () => {
   const sql = postgres(URL, { max: 2 });
   try {
