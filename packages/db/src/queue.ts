@@ -1,7 +1,7 @@
 import postgres from "postgres";
-import type { Jobs } from "./schema.js";
+import { jobs } from "./schema.js";
 
-export type JobRow = Jobs["inferSelect"];
+export type JobRow = typeof jobs.$inferSelect;
 
 type RawJobRow = {
   id: string;
