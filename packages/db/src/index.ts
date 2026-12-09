@@ -40,4 +40,6 @@ export async function connectTenant(databaseUrl: string, customerId: string) {
 
 export type Db = ReturnType<typeof connect>;
 
+export * from "./queue.js";
+
 export { schema };

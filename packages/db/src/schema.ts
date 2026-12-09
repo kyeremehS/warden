@@ -29,6 +29,37 @@ export const policyDecisionEnum = pgEnum("policy_decision", [
   "deny",
 ]);
 
+export const jobStatusEnum = pgEnum("job_status", [
+  "pending",
+  "claimed",
+  "done",
+  "dead",
+]);
+
+export const jobs = pgTable(
+  "jobs",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    queue: varchar("queue", { length: 100 }).notNull(),
+    type: varchar("type", { length: 100 }).notNull(),
+    payload: jsonb("payload").notNull(),
+    status: jobStatusEnum("status").notNull().default("pending"),
+    attempts: integer("attempts").notNull().default(0),
+    maxAttempts: integer("max_attempts").notNull().default(3),
+    runAt: timestamp("run_at", { withTimezone: true }).notNull().defaultNow(),
+    claimedBy: varchar("claimed_by", { length: 200 }),
+    claimedAt: timestamp("claimed_at", { withTimezone: true }),
+    completedAt: timestamp("completed_at", { withTimezone: true }),
+    lastError: text("last_error"),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (t) => [
+    index("jobs_queue_status_idx").on(t.queue, t.status, t.runAt),
+  ],
+);
+
 export const customers = pgTable("customers", {
   id: uuid("id").primaryKey().defaultRandom(),
   name: varchar("name", { length: 200 }).notNull(),
