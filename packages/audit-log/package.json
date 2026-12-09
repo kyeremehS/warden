@@ -7,10 +7,12 @@
   "scripts": {
     "build": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
-    "test": "echo \"no tests yet\""
+    "test": "tsx --test tests/*.test.ts"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
+    "postgres": "^3.4.5",
+    "tsx": "^4.20.0",
     "typescript": "^5.7.0"
   }
 }

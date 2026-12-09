@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import * as schema from "./schema.js";
@@ -19,19 +18,5 @@ export function connect(databaseUrl: string) {
 }
 
 export type Db = ReturnType<typeof connect>;
-
-export function hashAuditPayload(payload: unknown): string {
-  return createHash("sha256")
-    .update(
-      typeof payload === "string" ? payload : JSON.stringify(payload, Object.keys(flatten(payload)).sort()),
-    )
-    .digest("hex");
-}
-
-function flatten(value: unknown): Record<string, unknown> {
-  return typeof value === "object" && value !== null
-    ? (value as Record<string, unknown>)
-    : { value };
-}
 
 export { schema };

@@ -44,6 +44,9 @@ jobs:
       - name: DB migrations
         run: pnpm --filter @warden/db migrate
 
+      - name: Audit log tests
+        run: pnpm --filter @warden/audit-log test
+
       - name: DB isolation tests
         run: pnpm --filter @warden/db test
 
