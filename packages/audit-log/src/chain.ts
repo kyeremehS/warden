@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { canonicalJson, type Json } from "./hash.js";
+import { canonicalJson, type Json } from "./hash";
 
 export type AuditRecord = {
   seq: number;

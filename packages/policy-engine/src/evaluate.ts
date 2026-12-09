@@ -1,11 +1,11 @@
-import { TOOL_TIERS } from "./tools.js";
+import { TOOL_TIERS } from "./tools";
 import {
   DEFAULT_POLICY_CONFIG,
   type PolicyConfig,
   type PolicyInput,
   type PolicyVerdict,
   type RateLimits,
-} from "./engine.js";
+} from "./engine";
 
 function budgetExhausted(limits: RateLimits | undefined): string | null {
   if (!limits) return null;

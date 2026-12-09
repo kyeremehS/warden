@@ -1,3 +1,5 @@
+import Nav from "./nav";
+
 export const metadata = {
   title: "Warden",
   description: "AI security agent platform",
@@ -10,7 +12,10 @@ export default function RootLayout({
 }) {
   return (
     <html lang="en">
-      <body>{children}</body>
+      <body style={{ margin: 0, fontFamily: "system-ui, sans-serif" }}>
+        <Nav />
+        <main style={{ padding: "1rem 2rem" }}>{children}</main>
+      </body>
     </html>
   );
 }

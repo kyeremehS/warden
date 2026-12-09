@@ -5,9 +5,9 @@ import type {
   ToolCall,
 } from "@warden/shared";
 
-export * from "./scope.js";
-export * from "./tools.js";
-export * from "./engine.js";
-export * from "./evaluate.js";
+export * from "./scope";
+export * from "./tools";
+export * from "./engine";
+export * from "./evaluate";
 
 export type { Action, Asset, Scope, ToolCall };
