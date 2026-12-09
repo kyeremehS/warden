@@ -4,7 +4,7 @@ import {
   computeHash,
   type AuditRecord,
   type NewAuditEntry,
-} from "./chain.js";
+} from "./chain";
 
 type RawRow = {
   seq: number;

@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { revalidatePath } from "next/cache";
-import { sql } from "drizzle-orm";
 import { adminSql, tenantDb } from "@/lib/db";
 import { selectedCustomer } from "@/lib/tenant";
 import { signingKeys } from "@/lib/scope-keys";
@@ -10,7 +9,17 @@ import { appendAuditEntry } from "@warden/audit-log";
 
 export const dynamic = "force-dynamic";
 
-type Row = Record<string, unknown>;
+type ScopeRow = {
+  id: string;
+  allowed_techniques: string[];
+  window_start: Date;
+  window_end: Date;
+  approver: string;
+  revoked_at: Date | null;
+  created_at: Date;
+};
+
+type AssetRow = { id: string; name: string; type: string };
 
 async function createScope(formData: FormData) {
   "use server";
@@ -28,30 +37,29 @@ async function createScope(formData: FormData) {
   }
 
   const admin = adminSql();
-  const [assetRows, scopeRows] = await admin.begin(async (tx) => {
-    const assets = await tx`
+  const { assetRows, scopeId } = await admin.begin(async (tx) => {
+    const assets = (await tx`
       SELECT id FROM assets
       WHERE customer_id = ${customerId} AND id = ANY(${assetIds})
-    `;
+    `) as unknown as Array<{ id: string }>;
     const inserted = await tx`
       INSERT INTO scopes (customer_id, signature, allowed_techniques, window_start, window_end, approver)
       VALUES (${customerId}, 'pending', ${techniques}, ${windowStart.toISOString()}, ${windowEnd.toISOString()}, ${approver})
       RETURNING id
     `;
-    const scopeId = (inserted[0] as { id: string }).id;
-    for (const asset of assets as Array<{ id: string }>) {
+    const id = (inserted[0] as { id: string }).id;
+    for (const asset of assets) {
       await tx`
-        INSERT INTO scope_assets (scope_id, asset_id) VALUES (${scopeId}, ${asset.id})
+        INSERT INTO scope_assets (scope_id, asset_id) VALUES (${id}, ${asset.id})
       `;
     }
-    return [assets, inserted] as const;
+    return { assetRows: assets, scopeId: id };
   });
 
-  const scopeId = (scopeRows[0] as { id: string }).id;
   const doc: ScopeDocument = {
     scopeId,
     customerId,
-    allowedAssets: (assetRows as Array<{ id: string }>).map((a) => a.id),
+    allowedAssets: assetRows.map((a) => a.id),
     allowedTechniques: techniques,
     windowStart: windowStart.toISOString(),
     windowEnd: windowEnd.toISOString(),
@@ -73,7 +81,10 @@ async function revokeScope(formData: FormData) {
   const scopeId = String(formData.get("scopeId"));
   const customerId = String(formData.get("customerId"));
   const admin = adminSql();
-  await admin`UPDATE scopes SET revoked_at = now() WHERE id = ${scopeId} AND revoked_at IS NULL`;
+  await admin`
+    UPDATE scopes SET revoked_at = now()
+    WHERE id = ${scopeId} AND revoked_at IS NULL
+  `;
   await appendAuditEntry(admin, {
     customerId,
     kind: "scope.revoked",
@@ -88,18 +99,16 @@ export default async function Scopes() {
     return <p>Select a customer on the <Link href="/">overview</Link> first.</p>;
   }
 
-  const { db, client } = await tenantDb(customer.id);
+  const { client } = await tenantDb(customer.id);
   try {
-    const scopes = (
-      await db.execute<Row>(
-        sql`SELECT id, signature, allowed_techniques, window_start, window_end,
-                   approver, revoked_at, created_at
-            FROM scopes ORDER BY created_at DESC`,
-      )
-    ).rows;
-    const assets = (
-      await db.execute<Row>(sql`SELECT id, name, type FROM assets ORDER BY name`)
-    ).rows;
+    const scopes = await client<ScopeRow[]>`
+      SELECT id, allowed_techniques, window_start, window_end,
+             approver, revoked_at, created_at
+      FROM scopes ORDER BY created_at DESC
+    `;
+    const assets = await client<AssetRow[]>`
+      SELECT id, name, type FROM assets ORDER BY name
+    `;
 
     return (
       <>
@@ -125,10 +134,10 @@ export default async function Scopes() {
           {assets.length === 0 && <p>No assets yet.</p>}
           <ul>
             {assets.map((a) => (
-              <li key={String(a.id)}>
+              <li key={a.id}>
                 <label>
-                  <input type="checkbox" name="assetIds" value={String(a.id)} />
-                  {String(a.name)} ({String(a.type)})
+                  <input type="checkbox" name="assetIds" value={a.id} />
+                  {a.name} ({a.type})
                 </label>
               </li>
             ))}
@@ -150,30 +159,27 @@ export default async function Scopes() {
             </tr>
           </thead>
           <tbody>
-            {scopes.map((s) => {
-              const revoked = s.revoked_at !== null;
-              return (
-                <tr key={String(s.id)}>
-                  <td>{new Date(String(s.created_at)).toISOString().slice(0, 16)}Z</td>
-                  <td>
-                    {new Date(String(s.window_start)).toISOString().slice(0, 16)}Z →{" "}
-                    {new Date(String(s.window_end)).toISOString().slice(0, 16)}Z
-                  </td>
-                  <td>{String(s.allowed_techniques)}</td>
-                  <td>{String(s.approver)}</td>
-                  <td>{revoked ? "revoked" : "active"}</td>
-                  <td>
-                    {!revoked && (
-                      <form action={revokeScope}>
-                        <input type="hidden" name="scopeId" value={String(s.id)} />
-                        <input type="hidden" name="customerId" value={customer.id} />
-                        <button type="submit">Revoke</button>
-                      </form>
-                    )}
-                  </td>
-                </tr>
-              );
-            })}
+            {scopes.map((s) => (
+              <tr key={s.id}>
+                <td>{new Date(s.created_at).toISOString().slice(0, 16)}Z</td>
+                <td>
+                  {new Date(s.window_start).toISOString().slice(0, 16)}Z →{" "}
+                  {new Date(s.window_end).toISOString().slice(0, 16)}Z
+                </td>
+                <td>{s.allowed_techniques.join(", ")}</td>
+                <td>{s.approver}</td>
+                <td>{s.revoked_at ? "revoked" : "active"}</td>
+                <td>
+                  {!s.revoked_at && (
+                    <form action={revokeScope}>
+                      <input type="hidden" name="scopeId" value={s.id} />
+                      <input type="hidden" name="customerId" value={customer.id} />
+                      <button type="submit">Revoke</button>
+                    </form>
+                  )}
+                </td>
+              </tr>
+            ))}
           </tbody>
         </table>
       </>

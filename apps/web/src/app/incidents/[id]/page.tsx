@@ -1,11 +1,26 @@
 import Link from "next/link";
-import { sql } from "drizzle-orm";
 import { tenantDb } from "@/lib/db";
 import { selectedCustomer } from "@/lib/tenant";
 
 export const dynamic = "force-dynamic";
 
-type Row = Record<string, unknown>;
+type IncidentRow = {
+  id: string;
+  state: string;
+  severity: number;
+  hypothesis: string | null;
+};
+
+type TimelineRow = { kind: string; body: unknown; at: Date };
+
+type ActionRow = {
+  tool: string;
+  tier: number;
+  policy_decision: string;
+  policy_reason: string;
+  approver: string | null;
+  executed_at: Date | null;
+};
 
 export default async function IncidentDetail({
   params,
@@ -18,35 +33,32 @@ export default async function IncidentDetail({
     return <p>Select a customer on the <Link href="/">overview</Link> first.</p>;
   }
 
-  const { db, client } = await tenantDb(customer.id);
+  const { client } = await tenantDb(customer.id);
   try {
-    const incident = (await db.execute<Row>(
-      sql`SELECT * FROM incidents WHERE id = ${id}`,
-    )).rows[0];
+    const incidentRows = await client<IncidentRow[]>`
+      SELECT id, state, severity, hypothesis FROM incidents WHERE id = ${id}
+    `;
+    const incident = incidentRows[0];
     if (!incident) {
       return <p>Incident not found.</p>;
     }
 
-    const timeline = (
-      await db.execute<Row>(
-        sql`SELECT kind, body, at FROM incident_timeline
-            WHERE incident_id = ${id} ORDER BY at ASC`,
-      )
-    ).rows;
-    const actions = (
-      await db.execute<Row>(
-        sql`SELECT tool, tier, policy_decision, policy_reason, approver, executed_at
-            FROM actions WHERE incident_id = ${id} ORDER BY decided_at ASC`,
-      )
-    ).rows;
+    const timeline = await client<TimelineRow[]>`
+      SELECT kind, body, at FROM incident_timeline
+      WHERE incident_id = ${id} ORDER BY at ASC
+    `;
+    const actions = await client<ActionRow[]>`
+      SELECT tool, tier, policy_decision, policy_reason, approver, executed_at
+      FROM actions WHERE incident_id = ${id} ORDER BY decided_at ASC
+    `;
 
     return (
       <>
         <p><Link href="/incidents">← All incidents</Link></p>
-        <h1>Incident {String(incident.id).slice(0, 8)}…</h1>
+        <h1>Incident {incident.id.slice(0, 8)}…</h1>
         <p>
-          State: <strong>{String(incident.state)}</strong> · Severity:{" "}
-          {String(incident.severity)} · Hypothesis: {String(incident.hypothesis ?? "—")}
+          State: <strong>{incident.state}</strong> · Severity: {incident.severity} ·
+          Hypothesis: {incident.hypothesis ?? "—"}
         </p>
 
         <h2>Timeline</h2>
@@ -54,7 +66,7 @@ export default async function IncidentDetail({
         <ol>
           {timeline.map((t, i) => (
             <li key={i}>
-              <strong>{String(t.kind)}</strong> — {new Date(String(t.at)).toISOString()}
+              <strong>{t.kind}</strong> — {new Date(t.at).toISOString()}
               <pre style={{ whiteSpace: "pre-wrap" }}>
                 {JSON.stringify(t.body, null, 2)}
               </pre>
@@ -78,12 +90,12 @@ export default async function IncidentDetail({
           <tbody>
             {actions.map((a, i) => (
               <tr key={i}>
-                <td>{String(a.tool)}</td>
-                <td>{String(a.tier)}</td>
-                <td>{String(a.policy_decision)}</td>
-                <td>{String(a.policy_reason)}</td>
-                <td>{String(a.approver ?? "—")}</td>
-                <td>{a.executed_at ? String(a.executed_at) : "—"}</td>
+                <td>{a.tool}</td>
+                <td>{a.tier}</td>
+                <td>{a.policy_decision}</td>
+                <td>{a.policy_reason}</td>
+                <td>{a.approver ?? "—"}</td>
+                <td>{a.executed_at ? new Date(a.executed_at).toISOString() : "—"}</td>
               </tr>
             ))}
           </tbody>

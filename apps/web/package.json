@@ -18,7 +18,7 @@
     "@warden/tool-gateway": "workspace:*",
     "drizzle-orm": "^0.45.4",
     "next": "^15.1.0",
-    "postgres": "^4.3.0",
+    "postgres": "^3.4.11",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
   },

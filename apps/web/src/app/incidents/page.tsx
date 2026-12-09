@@ -4,25 +4,26 @@ import { selectedCustomer } from "@/lib/tenant";
 
 export const dynamic = "force-dynamic";
 
+type IncidentRow = {
+  id: string;
+  state: string;
+  severity: number;
+  hypothesis: string | null;
+  created_at: Date;
+};
+
 export default async function Incidents() {
   const customer = await selectedCustomer();
   if (!customer) {
     return <p>Select a customer on the <Link href="/">overview</Link> first.</p>;
   }
 
-  const { db, client } = await tenantDb(customer.id);
+  const { client } = await tenantDb(customer.id);
   try {
-    const result = await db.execute<{
-      id: string;
-      state: string;
-      severity: number;
-      hypothesis: string | null;
-      created_at: string;
-    }>(
-      `SELECT id, state, severity, hypothesis, created_at
-       FROM incidents ORDER BY created_at DESC LIMIT 100`,
-    );
-    const rows = result.rows;
+    const rows = await client<IncidentRow[]>`
+      SELECT id, state, severity, hypothesis, created_at
+      FROM incidents ORDER BY created_at DESC LIMIT 100
+    `;
 
     return (
       <>

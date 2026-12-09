@@ -1,7 +1,6 @@
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
-import { listCustomers } from "@/lib/db";
-import { tenantDb } from "@/lib/db";
+import { listCustomers, tenantDb } from "@/lib/db";
 import { selectedCustomer, TENANT_COOKIE } from "@/lib/tenant";
 
 export const dynamic = "force-dynamic";
@@ -42,19 +41,19 @@ export default async function Overview() {
     );
   }
 
-  const { db, client } = await tenantDb(customer.id);
+  const { client } = await tenantDb(customer.id);
   try {
-    const [incidentRows, activeScopes, denials] = await Promise.all([
-      db.execute<{ n: number }>(
-        `SELECT count(*)::int AS n FROM incidents WHERE state <> 'closed'`,
-      ),
-      db.execute<{ n: number }>(
-        `SELECT count(*)::int AS n FROM scopes WHERE revoked_at IS NULL`,
-      ),
-      db.execute<{ n: number }>(
-        `SELECT count(*)::int AS n FROM actions WHERE policy_decision = 'deny'`,
-      ),
-    ]);
+    const counts = await client<{
+      open_incidents: number;
+      active_scopes: number;
+      policy_denials: number;
+    }[]>`
+      SELECT
+        (SELECT count(*)::int FROM incidents WHERE state <> 'closed') AS open_incidents,
+        (SELECT count(*)::int FROM scopes WHERE revoked_at IS NULL) AS active_scopes,
+        (SELECT count(*)::int FROM actions WHERE policy_decision = 'deny') AS policy_denials
+    `;
+    const c = counts[0];
 
     return (
       <>
@@ -63,9 +62,9 @@ export default async function Overview() {
           Region: {customer.region} | Tenant: <code>{customer.id}</code>
         </p>
         <ul>
-          <li>Open incidents: {incidentRows.rows[0]?.n ?? 0}</li>
-          <li>Active scopes: {activeScopes.rows[0]?.n ?? 0}</li>
-          <li>Policy denials: {denials.rows[0]?.n ?? 0}</li>
+          <li>Open incidents: {c?.open_incidents ?? 0}</li>
+          <li>Active scopes: {c?.active_scopes ?? 0}</li>
+          <li>Policy denials: {c?.policy_denials ?? 0}</li>
         </ul>
         <p>
           <a href="/incidents">Incidents</a> · <a href="/scopes">Scopes</a>
