@@ -14,7 +14,8 @@ export type AuditRecord = {
 export type NewAuditEntry = {
   customerId: string | null;
   kind: string;
-  payload: unknown;
+  /** Must be JSON-serializable (stored as jsonb). */
+  payload: Json;
 };
 
 export function computeHash(
