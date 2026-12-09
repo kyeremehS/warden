@@ -69,11 +69,20 @@ export function evaluate(input: PolicyInput): PolicyVerdict {
   }
 
   const technique = input.args["technique"];
-  if (
-    typeof technique === "string" &&
-    !input.scope.allowedTechniques.includes(technique)
-  ) {
-    return { decision: "deny", reason: `technique ${technique} not allowed by scope`, tier };
+  if (technique !== undefined) {
+    const allowed =
+      typeof technique === "string" &&
+      input.scope.allowedTechniques.includes(technique);
+    if (!allowed) {
+      return {
+        decision: "deny",
+        reason:
+          typeof technique === "string"
+            ? `technique ${technique} not allowed by scope`
+            : "technique not allowed by scope",
+        tier,
+      };
+    }
   }
 
   const exhausted = budgetExhausted(input.rateLimits);
