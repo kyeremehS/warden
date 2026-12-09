@@ -92,6 +92,18 @@ test("technique not allowed by scope is denied", () => {
   assert.match(v.reason, /not allowed by scope/);
 });
 
+test("non-string technique argument is denied", () => {
+  const v = evaluate(
+    base({
+      agent: "tester",
+      tool: "detection_rule_replay",
+      args: { technique: 1486 },
+    }),
+  );
+  assert.equal(v.decision, "deny");
+  assert.match(v.reason, /not allowed by scope/);
+});
+
 test("allowed technique passes tier rules", () => {
   const v = evaluate(
     base({
