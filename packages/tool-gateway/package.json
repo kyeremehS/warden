@@ -4,15 +4,18 @@
   "private": true,
   "type": "module",
   "main": "./src/index.ts",
+  "dependencies": {
+    "@warden/policy-engine": "workspace:^",
+    "@warden/shared": "workspace:*"
+  },
   "scripts": {
     "build": "tsc --noEmit",
     "typecheck": "tsc --noEmit",
-    "test": "echo \"no tests yet\""
-  },
-  "dependencies": {
-    "@warden/shared": "workspace:*"
+    "test": "tsx --test tests/*.test.ts"
   },
   "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsx": "^4.23.15",
     "typescript": "^5.7.0"
   }
 }
