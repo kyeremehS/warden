@@ -1,3 +1,5 @@
+export * from "./scope.js";
+
 export const ActionTier = {
   ReadOnly: 0,
   Reversible: 1,
