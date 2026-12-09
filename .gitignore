@@ -10,6 +10,7 @@ venv/
 .env
 .env.local
 .env.*.local
+.dev-keys.json
 *.log
 *.tsbuildinfo
 .DS_Store

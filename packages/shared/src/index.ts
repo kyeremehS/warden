@@ -1,4 +1,4 @@
-export * from "./scope.js";
+export * from "./scope";
 
 export const ActionTier = {
   ReadOnly: 0,
