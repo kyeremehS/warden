@@ -3,6 +3,12 @@ import { jobs } from "./schema.js";
 
 export type JobRow = typeof jobs.$inferSelect;
 
+/**
+ * Accepts both a client and a transaction client so queue helpers can run
+ * inside caller transactions.
+ */
+export type SqlClient = postgres.ISql<Record<string, unknown>>;
+
 type RawJobRow = {
   id: string;
   queue: string;
@@ -37,22 +43,25 @@ function fromRaw(row: RawJobRow): JobRow {
   };
 }
 
+type Json = string | number | boolean | null | Json[] | { [key: string]: Json };
+
 export type EnqueueInput = {
   queue: string;
   type: string;
-  payload: unknown;
+  /** Must be JSON-serializable (stored as jsonb). */
+  payload: Json;
   runAt?: Date;
   maxAttempts?: number;
 };
 
 export async function enqueueJob(
-  sql: postgres.Sql,
+  sql: SqlClient,
   input: EnqueueInput,
 ): Promise<JobRow> {
   const rows = await sql`
     INSERT INTO jobs (queue, type, payload, run_at, max_attempts)
     VALUES (${input.queue}, ${input.type},
-            ${JSON.stringify(input.payload)}::jsonb,
+            ${sql.json(input.payload)},
             ${input.runAt ?? new Date()},
             ${input.maxAttempts ?? 3})
     RETURNING *
@@ -71,7 +80,7 @@ export type ClaimInput = {
  * LOCKED guarantees two consumers never claim the same job.
  */
 export async function claimJobs(
-  sql: postgres.Sql,
+  sql: SqlClient,
   input: ClaimInput,
 ): Promise<JobRow[]> {
   const rows = await sql`
@@ -90,7 +99,7 @@ export async function claimJobs(
 }
 
 export async function completeJob(
-  sql: postgres.Sql,
+  sql: SqlClient,
   jobId: string,
   expectedClaimedBy?: string,
 ): Promise<boolean> {
@@ -108,7 +117,7 @@ export async function completeJob(
  * max_attempts is reached, then moves to dead.
  */
 export async function failJob(
-  sql: postgres.Sql,
+  sql: SqlClient,
   jobId: string,
   error: string,
   backoffBaseSeconds = 5,
@@ -141,7 +150,7 @@ export async function failJob(
  * completing) back to pending.
  */
 export async function reclaimStaleJobs(
-  sql: postgres.Sql,
+  sql: SqlClient,
   visibilityTimeoutSeconds: number,
 ): Promise<number> {
   const rows = await sql`

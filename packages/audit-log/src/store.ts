@@ -4,7 +4,7 @@ import {
   computeHash,
   type AuditRecord,
   type NewAuditEntry,
-} from "./chain";
+} from "./chain.js";
 
 type RawRow = {
   seq: number;
@@ -73,7 +73,7 @@ export async function appendAuditEntry(
     const inserted = await tx`
       INSERT INTO audit_entries (customer_id, kind, payload, previous_hash, hash, at)
       VALUES (${entry.customerId}, ${entry.kind},
-              ${JSON.stringify(entry.payload)}::jsonb, ${previousHash}, ${hash}, ${at})
+              ${tx.json(entry.payload)}, ${previousHash}, ${hash}, ${at})
       RETURNING seq, customer_id, kind, payload, previous_hash, hash, at
     `;
     return fromRow(inserted[0] as RawRow);
