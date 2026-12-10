@@ -1,3 +1,4 @@
+import type postgres from "postgres";
 import Link from "next/link";
 import { revalidatePath } from "next/cache";
 import { adminSql, tenantDb } from "@/lib/db";
@@ -37,7 +38,7 @@ async function createScope(formData: FormData) {
   }
 
   const admin = adminSql();
-  const { assetRows, scopeId } = await admin.begin(async (tx) => {
+  const { assetRows, scopeId } = await admin.begin(async (tx: postgres.TransactionSql) => {
     const assets = (await tx`
       SELECT id FROM assets
       WHERE customer_id = ${customerId} AND id = ANY(${assetIds})
