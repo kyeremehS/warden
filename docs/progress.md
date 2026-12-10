@@ -1,10 +1,11 @@
 # Progress
 
-Last updated: 2026-12-08
+Last updated: 2026-12-10
 
 ## Current phase
 
-Phase 1: Foundations — in progress.
+Phase 2: Detector — all issues have PRs; review/merge in progress.
+Phase 1: Foundations — complete (all six issues merged).
 
 Phases are milestone-based and defined in `docs/roadmap.md`; each also exists
 as a GitHub milestone on this repo.
@@ -14,40 +15,41 @@ as a GitHub milestone on this repo.
 | Area | Status | Notes |
 | --- | --- | --- |
 | Design document | Draft v0.1 | `docs/Warden_ AI Security Agent Platform.pdf` |
-| Monorepo scaffold | Done | pnpm workspaces, TS + Python, all typechecks pass |
-| Orchestrator state machine | Done | States + allowed transitions implemented with tests |
-| Shared types | Partial | Tiers, incident states, core entities defined; schemas not finalized |
-| Audit log (hash chain) | Partial | Chain verification implemented; storage/write path missing |
-| Policy engine | Stub | `evaluate()` interface only; no rules |
-| Tool gateway | Stub | Interface only |
-| Connectors | Not started | v1 target: cloud audit logs + one identity provider |
-| DB schema/migrations | Done | 11 tables via drizzle; row-level security for tenant isolation; isolation test passes |
-| Dashboard | Placeholder | Static landing page only |
-| Agents (Detector/Tester/Responder) | Not started | Package layout only |
+| Monorepo scaffold | Done | pnpm workspaces, TS + Python |
+| Orchestrator state machine | Done | States + allowed transitions with tests |
+| Shared types + scope model | Done | Tiers, incident states, entities, Ed25519-signed scope docs |
+| DB schema + RLS | Done | 12 tables, row-level tenant isolation, isolation test passes |
+| Policy engine | Done | Deterministic evaluate(): tiers, scope, criticality, rate limits; zero runtime deps |
+| Tool gateway | Done | Policy-enforced execution, audit sink, rollback records |
+| Audit log | Done | Postgres hash chain, advisory-locked appends, tamper detection, concurrency test |
+| Dashboard | Done | Tenant-scoped incidents/timeline, scope create/revoke with signing |
+| Job queue | Done | Postgres SKIP LOCKED, retries with backoff, dead-letter, stale reclaim |
+| Connectors | Done (PR open) | Cloud-audit + identity-provider normalizers, dedup ingestion, triage enqueue |
+| Detector agent | Done (PR open) | Queue consumer, read-only tools via policy API, deterministic rules + Claude mode |
+| Trace replay | Done (PR open) | Replays recorded decisions from stored trace; detects tampering |
+| Responder agent | Not started | Phase 3 |
+| Tester agent | Not started | Phase 4 |
 | Evals | Not started | Directory + process docs only |
 
-## Done
+## Open PRs (as of this update)
 
-- [x] Scaffold monorepo: pnpm workspaces, Next.js app, Python agent workers
-- [x] Define shared vocabulary: action tiers T0-T3, incident states, core entities
-- [x] Orchestrator state machine with allowed transitions + tests
-- [x] Audit log hash-chain verification
-- [x] Infra: docker-compose with Postgres and Redis
-- [x] Postgres schema + migrations for the eight core entities (issue #1)
+- PR #19 — Connectors (#15)
+- PR #20 — Detector worker (#16)
+- PR #21 — Trace replay (#17), stacked on #20
+
+## Known environment notes
+
+- GitHub Actions cannot run until the account billing lock is lifted
+  (jobs fail with "account is locked due to a billing issue"); all checks
+  were run locally per PR
+- Local Postgres runs on port 5433, Redis on 6380 (5432 was taken by
+  another project)
+- psycopg binaries are blocked by Windows Application Control; the Python
+  side uses pg8000 (pure Python) instead
+- Branch-per-issue workflow per ADR-0005
 
 ## Next up
 
-- [ ] Policy engine rules: scope check, tier check, rate limits, time windows (issue #2)
-- [ ] Scope model: signed document format and verification (issue #3)
-- [ ] Tool gateway execution path (issue #4)
-- [ ] Audit log write path (issue #5)
-- [ ] Dashboard shell (issue #6)
-- [ ] Queue integration (Postgres-backed or Redis streams) for events and tasks
-
-## Metrics to start tracking (from design doc)
-
-- Mean time to detect and respond
-- False positive rate / false escalation rate
-- Approval rate and latency
-- Policy denials and out-of-scope attempts (target: zero out-of-scope actions)
-- Model cost per incident
+- [ ] Review + merge PRs #19, #20, #21
+- [ ] Phase 3: Responder — approval service, block IP / revoke token / isolate host playbooks, rollback records, kill switch
+- [ ] CI: re-run once billing is fixed to validate the merged green
