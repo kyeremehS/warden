@@ -40,48 +40,52 @@ export function evaluate(input: PolicyInput): PolicyVerdict {
     };
   }
 
-  if (!input.scope) {
+  // T0 read-only calls are customer-scoped by the gateway and do not require
+  // a signed scope file; everything above T0 does.
+  if (!input.scope && tier !== 0) {
     return { decision: "deny", reason: "no signed scope supplied", tier };
   }
 
-  if (input.scopeRevoked) {
+  if (input.scope && input.scopeRevoked) {
     return { decision: "deny", reason: "scope has been revoked", tier };
   }
 
-  const now = Date.now();
-  const start = Date.parse(input.scope.windowStart);
-  const end = Date.parse(input.scope.windowEnd);
-  if (Number.isNaN(start) || Number.isNaN(end) || now < start || now > end) {
-    return { decision: "deny", reason: "outside scope time window", tier };
-  }
-
-  if (input.asset) {
-    if (input.asset.customerId !== input.scope.customerId) {
-      return {
-        decision: "deny",
-        reason: "asset belongs to a different customer",
-        tier,
-      };
+  if (input.scope) {
+    const now = Date.now();
+    const start = Date.parse(input.scope.windowStart);
+    const end = Date.parse(input.scope.windowEnd);
+    if (Number.isNaN(start) || Number.isNaN(end) || now < start || now > end) {
+      return { decision: "deny", reason: "outside scope time window", tier };
     }
-    if (!input.scope.allowedAssets.includes(input.asset.id)) {
-      return { decision: "deny", reason: "asset is out of scope", tier };
-    }
-  }
 
-  const technique = input.args["technique"];
-  if (technique !== undefined) {
-    const allowed =
-      typeof technique === "string" &&
-      input.scope.allowedTechniques.includes(technique);
-    if (!allowed) {
-      return {
-        decision: "deny",
-        reason:
-          typeof technique === "string"
-            ? `technique ${technique} not allowed by scope`
-            : "technique not allowed by scope",
-        tier,
-      };
+    if (input.asset) {
+      if (input.asset.customerId !== input.scope.customerId) {
+        return {
+          decision: "deny",
+          reason: "asset belongs to a different customer",
+          tier,
+        };
+      }
+      if (!input.scope.allowedAssets.includes(input.asset.id)) {
+        return { decision: "deny", reason: "asset is out of scope", tier };
+      }
+    }
+
+    const technique = input.args["technique"];
+    if (technique !== undefined) {
+      const allowed =
+        typeof technique === "string" &&
+        input.scope.allowedTechniques.includes(technique);
+      if (!allowed) {
+        return {
+          decision: "deny",
+          reason:
+            typeof technique === "string"
+              ? `technique ${technique} not allowed by scope`
+              : "technique not allowed by scope",
+          tier,
+        };
+      }
     }
   }
 
