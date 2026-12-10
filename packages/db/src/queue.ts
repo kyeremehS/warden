@@ -1,5 +1,5 @@
 import postgres from "postgres";
-import { jobs } from "./schema.js";
+import { jobs } from "./schema";
 
 export type JobRow = typeof jobs.$inferSelect;
 
