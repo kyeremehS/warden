@@ -101,11 +101,15 @@ export async function claimJobs(
 export async function completeJob(
   sql: SqlClient,
   jobId: string,
-): Promise<void> {
-  await sql`
+  expectedClaimedBy?: string,
+): Promise<boolean> {
+  const rows = await sql`
     UPDATE jobs SET status = 'done', completed_at = now()
     WHERE id = ${jobId} AND status = 'claimed'
+      AND (${expectedClaimedBy ?? null}::text IS NULL OR claimed_by = ${expectedClaimedBy ?? null})
+    RETURNING id
   `;
+  return rows.length > 0;
 }
 
 /**
@@ -117,6 +121,7 @@ export async function failJob(
   jobId: string,
   error: string,
   backoffBaseSeconds = 5,
+  expectedClaimedBy?: string,
 ): Promise<JobRow | null> {
   const rows = await sql`
     UPDATE jobs
@@ -133,6 +138,7 @@ export async function failJob(
         claimed_by = NULL,
         claimed_at = NULL
     WHERE id = ${jobId} AND status = 'claimed'
+      AND (${expectedClaimedBy ?? null}::text IS NULL OR claimed_by = ${expectedClaimedBy ?? null})
     RETURNING *
   `;
   const row = (rows as unknown as RawJobRow[])[0];
