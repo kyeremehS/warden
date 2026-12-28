@@ -23,9 +23,13 @@ export async function adminDb() {
   return { sql, client };
 }
 
-export async function listCustomers() {
+export async function listCustomers(): Promise<
+  Array<{ id: string; name: string; region: string }>
+> {
   const sql = adminSql();
-  return sql`SELECT id, name, region FROM customers ORDER BY name`;
+  return sql<{ id: string; name: string; region: string }[]>`
+    SELECT id, name, region FROM customers ORDER BY name
+  `;
 }
 
 export { URL as DATABASE_URL };

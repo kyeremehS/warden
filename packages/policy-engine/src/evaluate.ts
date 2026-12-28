@@ -1,4 +1,4 @@
-import { TOOL_TIERS } from "./tools";
+import { AGENT_TOOLS, TOOL_TIERS } from "./tools";
 import {
   DEFAULT_POLICY_CONFIG,
   type PolicyConfig,
@@ -40,36 +40,77 @@ export function evaluate(input: PolicyInput): PolicyVerdict {
     };
   }
 
-  if (!input.scope) {
-    return { decision: "deny", reason: "no signed scope supplied", tier };
+  const allowedTools =
+    AGENT_TOOLS[input.agent as keyof typeof AGENT_TOOLS] as
+      | readonly string[]
+      | undefined;
+  if (!allowedTools) {
+    return { decision: "deny", reason: `unknown agent: ${input.agent}`, tier };
+  }
+  if (!allowedTools.includes(input.tool)) {
+    return {
+      decision: "deny",
+      reason: `agent ${input.agent} is not permitted to use ${input.tool}`,
+      tier,
+    };
   }
 
   if (input.scopeRevoked) {
     return { decision: "deny", reason: "scope has been revoked", tier };
   }
 
-  const now = Date.now();
-  const start = Date.parse(input.scope.windowStart);
-  const end = Date.parse(input.scope.windowEnd);
-  if (Number.isNaN(start) || Number.isNaN(end) || now < start || now > end) {
-    return { decision: "deny", reason: "outside scope time window", tier };
+  if (!input.scope && tier !== 0) {
+    return { decision: "deny", reason: "no signed scope supplied", tier };
+  }
+
+  if (!input.scope && !input.customerId) {
+    return {
+      decision: "deny",
+      reason: "customer context is required for a scope-less read-only call",
+      tier,
+    };
+  }
+
+  if (
+    input.scope &&
+    input.customerId &&
+    input.scope.customerId !== input.customerId
+  ) {
+    return {
+      decision: "deny",
+      reason: "scope belongs to a different customer",
+      tier,
+    };
+  }
+
+  if (input.scope) {
+    const now = Date.now();
+    const start = Date.parse(input.scope.windowStart);
+    const end = Date.parse(input.scope.windowEnd);
+    if (Number.isNaN(start) || Number.isNaN(end) || now < start || now > end) {
+      return { decision: "deny", reason: "outside scope time window", tier };
+    }
   }
 
   if (input.asset) {
-    if (input.asset.customerId !== input.scope.customerId) {
+    const customerId = input.scope?.customerId ?? input.customerId;
+    if (customerId && input.asset.customerId !== customerId) {
       return {
         decision: "deny",
         reason: "asset belongs to a different customer",
         tier,
       };
     }
-    if (!input.scope.allowedAssets.includes(input.asset.id)) {
+    if (
+      input.scope &&
+      !input.scope.allowedAssets.includes(input.asset.id)
+    ) {
       return { decision: "deny", reason: "asset is out of scope", tier };
     }
   }
 
   const technique = input.args["technique"];
-  if (technique !== undefined) {
+  if (technique !== undefined && input.scope) {
     const allowed =
       typeof technique === "string" &&
       input.scope.allowedTechniques.includes(technique);

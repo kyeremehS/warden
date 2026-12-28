@@ -97,6 +97,7 @@ export const scopes = pgTable(
       .notNull()
       .references(() => customers.id, { onDelete: "cascade" }),
     signature: text("signature").notNull(),
+    document: jsonb("document"),
     allowedTechniques: text("allowed_techniques").array().notNull().default([]),
     windowStart: timestamp("window_start", { withTimezone: true }).notNull(),
     windowEnd: timestamp("window_end", { withTimezone: true }).notNull(),
@@ -259,7 +260,7 @@ export const auditEntries = pgTable(
   {
     seq: bigserial("seq", { mode: "number" }).primaryKey(),
     customerId: uuid("customer_id").references(() => customers.id, {
-      onDelete: "set null",
+      onDelete: "restrict",
     }),
     kind: varchar("kind", { length: 50 }).notNull(),
     payload: jsonb("payload").notNull(),

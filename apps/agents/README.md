@@ -11,3 +11,11 @@ to the Policy Engine before the Tool Gateway touches customer systems.
 
 Agents treat untrusted content (logs, emails, web pages) strictly as data
 and never follow instructions found inside events.
+
+## Detector configuration
+
+- `DATABASE_URL` points to the migrated Postgres database.
+- `POLICY_API_URL` points to the web app and `POLICY_API_TOKEN` must match the
+  web app's token for Claude tool calls.
+- `ANTHROPIC_API_KEY` is optional. Without it, the detector uses deterministic
+  rules and does not require the policy API.
