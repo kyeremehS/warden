@@ -50,6 +50,9 @@ jobs:
       - name: DB isolation tests
         run: pnpm --filter @warden/db test
 
+      - name: Web policy API tests
+        run: pnpm --filter @warden/web test
+
   python:
     runs-on: ubuntu-latest
     services:

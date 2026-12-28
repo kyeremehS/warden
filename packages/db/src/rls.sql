@@ -11,9 +11,10 @@ END $$;
 
 GRANT USAGE ON SCHEMA public TO warden_tenant;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO warden_tenant;
+REVOKE UPDATE, DELETE ON TABLE audit_entries FROM warden_tenant;
 GRANT USAGE ON ALL SEQUENCES IN SCHEMA public TO warden_tenant;
 ALTER DEFAULT PRIVILEGES FOR ROLE warden IN SCHEMA public
-  GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO warden_tenant;
+  GRANT SELECT, INSERT ON TABLES TO warden_tenant;
 ALTER DEFAULT PRIVILEGES FOR ROLE warden IN SCHEMA public
   GRANT USAGE ON SEQUENCES TO warden_tenant;
 
@@ -24,7 +25,7 @@ DECLARE
 BEGIN
   FOREACH t IN ARRAY ARRAY[
     'assets', 'scopes', 'events', 'incidents',
-    'actions', 'findings', 'audit_entries'
+    'actions', 'findings'
   ]
   LOOP
     EXECUTE format('ALTER TABLE %I ENABLE ROW LEVEL SECURITY', t);
@@ -36,6 +37,24 @@ BEGIN
       EXECUTE format('CREATE POLICY tenant_isolation ON %I USING (%s) WITH CHECK (%s)', t, setting_sql, setting_sql);
     END IF;
   END LOOP;
+END $$;
+
+DO $$
+DECLARE
+  setting_sql text := $setting$customer_id = current_setting('warden.customer_id', true)::uuid$setting$;
+BEGIN
+  ALTER TABLE audit_entries ENABLE ROW LEVEL SECURITY;
+  ALTER TABLE audit_entries FORCE ROW LEVEL SECURITY;
+  DROP POLICY IF EXISTS tenant_isolation ON audit_entries;
+  DROP POLICY IF EXISTS tenant_isolation_insert ON audit_entries;
+  EXECUTE format(
+    'CREATE POLICY tenant_isolation ON audit_entries FOR SELECT USING (%s)',
+    setting_sql
+  );
+  EXECUTE format(
+    'CREATE POLICY tenant_isolation_insert ON audit_entries FOR INSERT WITH CHECK (%s)',
+    setting_sql
+  );
 END $$;
 
 DO $$

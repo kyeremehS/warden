@@ -14,6 +14,7 @@ from .triage import RULESET_VERSION, triage
 CONSUMER = f"detector:{os.getpid()}:{uuid.uuid4().hex}"
 CORRELATION_WINDOW_MINUTES = 15
 CORRELATION_LIMIT = 50
+CLAIM_VISIBILITY_TIMEOUT_SECONDS = 300
 
 
 def parse_model_result(
@@ -181,6 +182,7 @@ def run_once(
     consumer = consumer or CONSUMER
     policy = policy or HttpPolicyClient()
     with db.transaction(conn):
+        db.reclaim_stale_jobs(conn, CLAIM_VISIBILITY_TIMEOUT_SECONDS)
         jobs = db.claim_jobs(
             conn,
             "triage",

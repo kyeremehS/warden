@@ -179,6 +179,26 @@ def fail_job(
     return rows[0] if rows else None
 
 
+def reclaim_stale_jobs(
+    conn: Connection, visibility_timeout_seconds: int
+) -> int:
+    rows = run_dict(
+        conn,
+        """
+        UPDATE jobs
+        SET status = 'pending', claimed_by = NULL, claimed_at = NULL,
+            last_error = 'visibility timeout expired'
+        WHERE status = 'claimed'
+          AND claimed_at < now() - make_interval(
+            secs => CAST(:timeout AS double precision)
+          )
+        RETURNING id
+        """,
+        timeout=float(visibility_timeout_seconds),
+    )
+    return len(rows)
+
+
 def fetch_event(conn: Connection, event_id: str) -> dict[str, Any] | None:
     rows = run_dict(
         conn,

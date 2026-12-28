@@ -21,7 +21,30 @@ type EvaluateBody = {
   assetId?: string;
 };
 
-type ScopeRow = StoredScope;
+type RawScopeRow = {
+  id: string;
+  signature: string;
+  document: unknown;
+};
+
+function parseScopeDocument(value: unknown): ScopeDocument | null {
+  let candidate = value;
+  if (typeof candidate === "string") {
+    try {
+      candidate = JSON.parse(candidate) as unknown;
+    } catch {
+      return null;
+    }
+  }
+  if (
+    candidate === null ||
+    typeof candidate !== "object" ||
+    Array.isArray(candidate)
+  ) {
+    return null;
+  }
+  return candidate as ScopeDocument;
+}
 
 type AssetRow = {
   id: string;
@@ -108,7 +131,13 @@ export async function POST(request: Request) {
       AND now() BETWEEN window_start AND window_end
     ORDER BY created_at DESC
   `;
-  const scopes = scopeRows as unknown as ScopeRow[];
+  const scopes: StoredScope[] = (
+    scopeRows as unknown as RawScopeRow[]
+  ).map((row) => ({
+    id: row.id,
+    signature: row.signature,
+    document: parseScopeDocument(row.document),
+  }));
 
   const selection = scopes.some((scope) => scope.document)
     ? selectActiveScope(scopes, input.customerId, verifyKeys())

@@ -5,11 +5,12 @@ import types
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 
+import httpx
 import pytest
 
 from warden_agents import db
 from warden_agents.detector import worker as worker_module
-from warden_agents.detector.policy import RecordingPolicyClient
+from warden_agents.detector.policy import HttpPolicyClient, RecordingPolicyClient
 from warden_agents.detector.worker import parse_model_result, process_job, run_once
 from warden_agents.detector.tools import (
     READ_ONLY_TOOLS,
@@ -178,6 +179,7 @@ def test_run_once_commits_claim_before_recording_failure(monkeypatch):
     def fail_process(*args, **kwargs):
         raise ValueError("boom")
 
+    monkeypatch.setattr(db, "reclaim_stale_jobs", lambda *args, **kwargs: 0)
     monkeypatch.setattr(db, "claim_jobs", lambda *args, **kwargs: [job])
     monkeypatch.setattr(worker_module, "process_job", fail_process)
     monkeypatch.setattr(
@@ -196,6 +198,64 @@ def test_run_once_commits_claim_before_recording_failure(monkeypatch):
     assert run_once(FakeConnection(), RecordingPolicyClient()) == 1
     assert statements == ["BEGIN", "COMMIT", "BEGIN", "ROLLBACK", "BEGIN", "COMMIT"]
     assert failures == [("j1", "boom", {"consumer": worker_module.CONSUMER})]
+
+
+def test_http_policy_client_sends_token_and_returns_verdict(monkeypatch):
+    seen: dict[str, object] = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["url"] = str(request.url)
+        seen["authorization"] = request.headers.get("authorization")
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(
+            200,
+            json={"verdict": {"decision": "allow", "reason": "ok", "tier": 0}},
+        )
+
+    monkeypatch.setenv("POLICY_API_TOKEN", "secret-token")
+    client = HttpPolicyClient(
+        "http://policy.test",
+        client=httpx.Client(transport=httpx.MockTransport(handler)),
+    )
+    verdict = client.check(
+        "detector",
+        "query_logs",
+        {"limit": 5},
+        "customer-1",
+        incident_id="incident-1",
+        asset_id="asset-1",
+    )
+
+    assert verdict == {"decision": "allow", "reason": "ok", "tier": 0}
+    assert seen["url"] == "http://policy.test/api/policy/evaluate"
+    assert seen["authorization"] == "Bearer secret-token"
+    assert seen["body"] == {
+        "customerId": "customer-1",
+        "agent": "detector",
+        "tool": "query_logs",
+        "args": {"limit": 5},
+        "incidentId": "incident-1",
+        "assetId": "asset-1",
+    }
+
+
+def test_http_policy_client_omits_header_without_token_and_raises_on_401(
+    monkeypatch,
+):
+    seen: list[str | None] = []
+
+    def unauthorized(request: httpx.Request) -> httpx.Response:
+        seen.append(request.headers.get("authorization"))
+        return httpx.Response(401, json={"error": "unauthorized"})
+
+    monkeypatch.delenv("POLICY_API_TOKEN", raising=False)
+    client = HttpPolicyClient(
+        "http://policy.test",
+        client=httpx.Client(transport=httpx.MockTransport(unauthorized)),
+    )
+    with pytest.raises(httpx.HTTPStatusError):
+        client.check("detector", "query_logs", {}, "customer-1")
+    assert seen == [None]
 
 
 def test_detector_tool_set_matches_requirement():
@@ -676,6 +736,112 @@ def test_stale_python_worker_cannot_complete_reclaimed_job():
                     conn, job["id"], consumer="worker-b"
                 )
             assert owner_completed is True
+        finally:
+            cleanup_jobs(conn, [job["id"]])
+
+
+@pg_test
+def test_reclaim_stale_jobs_requeues_only_expired_claims():
+    with db.connect() as conn:
+        customer_id = seed_customer(conn)
+        stale_job = enqueue_triage(conn, customer_id, str(uuid.uuid4()))
+        fresh_job = enqueue_triage(conn, customer_id, str(uuid.uuid4()))
+        conn.run("COMMIT")
+        try:
+            with db.transaction(conn):
+                claimed = db.claim_jobs(
+                    conn,
+                    "triage",
+                    "dead-worker",
+                    batch_size=10,
+                    job_type="triage_event",
+                )
+                assert {str(row["id"]) for row in claimed} >= {
+                    str(stale_job["id"]),
+                    str(fresh_job["id"]),
+                }
+                conn.run(
+                    """
+                    UPDATE jobs
+                    SET claimed_at = now() - interval '10 minutes'
+                    WHERE id = :id
+                    """,
+                    id=stale_job["id"],
+                )
+                reclaimed = db.reclaim_stale_jobs(conn, 60)
+            assert reclaimed >= 1
+
+            stale = db.run_dict(
+                conn,
+                """
+                SELECT status, claimed_by, claimed_at, last_error
+                FROM jobs WHERE id = :id
+                """,
+                id=stale_job["id"],
+            )[0]
+            assert stale["status"] == "pending"
+            assert stale["claimed_by"] is None
+            assert stale["claimed_at"] is None
+            assert stale["last_error"] == "visibility timeout expired"
+
+            fresh = db.run_dict(
+                conn,
+                "SELECT status, claimed_by FROM jobs WHERE id = :id",
+                id=fresh_job["id"],
+            )[0]
+            assert fresh["status"] == "claimed"
+            assert fresh["claimed_by"] == "dead-worker"
+        finally:
+            cleanup_jobs(conn, [stale_job["id"], fresh_job["id"]])
+
+
+@pg_test
+def test_run_once_reclaims_stale_claimed_job():
+    with db.connect() as conn:
+        customer_id = seed_customer(conn)
+        event_id = seed_event(
+            conn,
+            customer_id,
+            "user.login",
+            "SUCCESS",
+            "198.51.100.3",
+            "admin@bank.com",
+        )
+        job = enqueue_triage(conn, customer_id, event_id)
+        conn.run("COMMIT")
+        try:
+            with db.transaction(conn):
+                claimed = db.claim_jobs(
+                    conn,
+                    "triage",
+                    "dead-worker",
+                    batch_size=10,
+                    job_type="triage_event",
+                )
+                assert any(
+                    str(row["id"]) == str(job["id"]) for row in claimed
+                )
+                conn.run(
+                    """
+                    UPDATE jobs
+                    SET claimed_at = now() - interval '10 minutes'
+                    WHERE id = :id
+                    """,
+                    id=job["id"],
+                )
+
+            processed = run_once(
+                conn, RecordingPolicyClient(), force_rules=True
+            )
+            assert processed >= 1
+            row = db.run_dict(
+                conn,
+                "SELECT status, attempts, claimed_by FROM jobs WHERE id = :id",
+                id=job["id"],
+            )[0]
+            assert row["status"] == "done"
+            assert row["attempts"] == 0
+            assert row["claimed_by"] != "dead-worker"
         finally:
             cleanup_jobs(conn, [job["id"]])
 

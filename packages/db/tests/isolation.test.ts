@@ -167,3 +167,60 @@ test("join policies reject cross-customer endpoints", async () => {
     }
   }
 });
+
+test("audit entries are append-only for the tenant role", async () => {
+  const admin = postgres(URL, { max: 1 });
+  const clients: postgres.Sql[] = [admin];
+  let entrySeq: number | undefined;
+  try {
+    const a = await seedTenant(admin, "audit-a");
+    clients.push(a.scoped);
+    const hash = (crypto.randomUUID() + crypto.randomUUID()).replaceAll("-", "");
+    const [entry] = (await a.scoped`
+      INSERT INTO audit_entries (customer_id, kind, payload, previous_hash, hash)
+      VALUES (
+        ${a.customerId}, 'test.tenant', '{}'::jsonb, ${"0".repeat(64)}, ${hash}
+      )
+      RETURNING seq
+    `) as unknown as Array<{ seq: number }>;
+    entrySeq = Number(entry.seq);
+
+    const visible = (await a.scoped`
+      SELECT seq FROM audit_entries WHERE seq = ${entrySeq}
+    `) as unknown as Array<{ seq: number }>;
+    assert.equal(visible.length, 1, "tenant can read its own audit entries");
+
+    await assert.rejects(
+      a.scoped`
+        UPDATE audit_entries SET kind = 'tampered' WHERE seq = ${entrySeq}
+      `,
+      (err: { code?: string }) => err.code === "42501",
+      "tenant must not update audit entries",
+    );
+    await assert.rejects(
+      a.scoped`
+        DELETE FROM audit_entries WHERE seq = ${entrySeq}
+      `,
+      (err: { code?: string }) => err.code === "42501",
+      "tenant must not delete audit entries",
+    );
+
+    const policies = (await admin`
+      SELECT cmd FROM pg_policies
+      WHERE schemaname = 'public' AND tablename = 'audit_entries'
+      ORDER BY policyname
+    `) as unknown as Array<{ cmd: string }>;
+    assert.deepEqual(
+      policies.map((row) => row.cmd).sort(),
+      ["INSERT", "SELECT"],
+      "audit entries expose only SELECT and INSERT policies",
+    );
+  } finally {
+    if (entrySeq !== undefined) {
+      await admin`DELETE FROM audit_entries WHERE seq = ${entrySeq}`;
+    }
+    for (const client of clients.reverse()) {
+      await client.end().catch(() => {});
+    }
+  }
+});
