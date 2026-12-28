@@ -20,11 +20,15 @@ class HttpPolicyClient:
             "POLICY_API_URL", "http://localhost:3000"
         )
         self.client = client or httpx.Client(timeout=10)
+        self.token = os.environ.get("POLICY_API_TOKEN")
 
     def check(
         self, agent: str, tool: str, args: dict[str, Any], customer_id: str,
         incident_id: str | None = None, asset_id: str | None = None,
     ) -> dict[str, Any]:
+        headers = (
+            {"Authorization": f"Bearer {self.token}"} if self.token else {}
+        )
         response = self.client.post(
             f"{self.base_url}/api/policy/evaluate",
             json={
@@ -35,6 +39,7 @@ class HttpPolicyClient:
                 "incidentId": incident_id,
                 "assetId": asset_id,
             },
+            headers=headers,
         )
         response.raise_for_status()
         return response.json()["verdict"]

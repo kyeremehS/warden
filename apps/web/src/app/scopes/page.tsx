@@ -42,6 +42,7 @@ async function createScope(formData: FormData) {
     const assets = (await tx`
       SELECT id FROM assets
       WHERE customer_id = ${customerId} AND id = ANY(${assetIds})
+      ORDER BY id
     `) as unknown as Array<{ id: string }>;
     const inserted = await tx`
       INSERT INTO scopes (customer_id, signature, allowed_techniques, window_start, window_end, approver)
@@ -68,7 +69,11 @@ async function createScope(formData: FormData) {
     issuedAt: new Date().toISOString(),
   };
   const signature = signScope(doc, signingKeys().privateKeyPem);
-  await admin`UPDATE scopes SET signature = ${signature} WHERE id = ${scopeId}`;
+  await admin`
+    UPDATE scopes
+    SET signature = ${signature}, document = ${admin.json(doc)}
+    WHERE id = ${scopeId}
+  `;
   await appendAuditEntry(admin, {
     customerId,
     kind: "scope.created",

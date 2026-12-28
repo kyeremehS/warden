@@ -52,12 +52,39 @@ jobs:
 
   python:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: warden
+          POSTGRES_PASSWORD: warden
+          POSTGRES_DB: warden
+        ports:
+          - 5433:5432
+        options: >-
+          --health-cmd "pg_isready -U warden"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
 
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+
+      - name: Install workspace dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: DB migrations
+        run: pnpm --filter @warden/db migrate
 
       - name: Install agents package
         run: pip install -e apps/agents pytest

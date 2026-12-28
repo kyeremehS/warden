@@ -23,6 +23,7 @@ const ASSET = {
 function base(overrides: Partial<PolicyInput> = {}): PolicyInput {
   return {
     agent: "responder",
+    customerId: SCOPE.customerId,
     tool: "block_ip",
     args: { ip: "203.0.113.7" },
     scope: SCOPE,
@@ -175,4 +176,86 @@ test("verdicts are deterministic across repeated evaluation", () => {
   const a = evaluate(input);
   const b = evaluate(input);
   assert.deepEqual(a, b);
+});
+
+test("detector cannot use responder tools even with a valid scope", () => {
+  const v = evaluate(base({ agent: "detector", tool: "block_ip" }));
+  assert.equal(v.decision, "deny");
+  assert.match(v.reason, /not permitted/);
+});
+
+test("unknown agents are denied", () => {
+  const v = evaluate(base({ agent: "unknown" }));
+  assert.equal(v.decision, "deny");
+  assert.match(v.reason, /unknown agent/);
+});
+
+test("scope-less T0 calls require customer context", () => {
+  const v = evaluate(
+    base({
+      agent: "detector",
+      customerId: undefined,
+      tool: "query_logs",
+      scope: undefined,
+      asset: undefined,
+    }),
+  );
+  assert.equal(v.decision, "deny");
+  assert.match(v.reason, /customer context/);
+});
+
+test("scope-less T0 calls allow an asset in the request customer", () => {
+  const v = evaluate(
+    base({ agent: "detector", tool: "lookup_asset", scope: undefined }),
+  );
+  assert.equal(v.decision, "allow");
+});
+
+test("scope-less T0 calls reject a cross-customer asset", () => {
+  const v = evaluate(
+    base({
+      agent: "detector",
+      tool: "lookup_asset",
+      scope: undefined,
+      asset: { ...ASSET, customerId: "55555555-5555-5555-5555-555555555555" },
+    }),
+  );
+  assert.equal(v.decision, "deny");
+  assert.match(v.reason, /different customer/);
+});
+
+test("scope customer must match the request customer", () => {
+  const v = evaluate(
+    base({ customerId: "55555555-5555-5555-5555-555555555555" }),
+  );
+  assert.equal(v.decision, "deny");
+  assert.match(v.reason, /scope belongs to a different customer/);
+});
+
+test("detector allowlist matches the required read-only tools", () => {
+  for (const tool of [
+    "query_logs",
+    "lookup_asset",
+    "check_reputation",
+    "fetch_related_events",
+  ]) {
+    const v = evaluate(
+      base({
+        agent: "detector",
+        tool,
+        scope: undefined,
+        asset: undefined,
+      }),
+    );
+    assert.equal(v.decision, "allow", tool);
+  }
+  const v = evaluate(
+    base({
+      agent: "detector",
+      tool: "lookup_user",
+      scope: undefined,
+      asset: undefined,
+    }),
+  );
+  assert.equal(v.decision, "deny");
 });

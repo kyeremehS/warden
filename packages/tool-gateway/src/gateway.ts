@@ -67,6 +67,7 @@ export class ToolGateway {
   ): Promise<GatewayDecision> {
     const policyInput: PolicyInput = {
       agent: action.agent,
+      customerId: ctx.customerId,
       tool: action.tool,
       args: action.args,
       ...(action.incidentId !== undefined ? { incidentId: action.incidentId } : {}),

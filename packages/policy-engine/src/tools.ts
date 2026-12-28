@@ -25,3 +25,40 @@ export const TOOL_TIERS = {
 export type ToolName = keyof typeof TOOL_TIERS;
 
 export type ToolTier = (typeof TOOL_TIERS)[ToolName];
+
+export const AGENT_TOOLS = {
+  detector: [
+    "query_logs",
+    "lookup_asset",
+    "check_reputation",
+    "fetch_related_events",
+  ],
+  responder: [
+    "query_logs",
+    "lookup_asset",
+    "lookup_user",
+    "check_reputation",
+    "fetch_related_events",
+    "list_findings",
+    "block_ip",
+    "add_monitoring",
+    "revoke_token",
+    "rotate_key",
+    "open_ticket",
+    "notify_team",
+    "isolate_host",
+    "disable_account",
+    "quarantine_email",
+  ],
+  tester: [
+    "query_logs",
+    "lookup_asset",
+    "lookup_user",
+    "fetch_related_events",
+    "list_findings",
+    "misconfig_check",
+    "credential_policy_check",
+    "detection_rule_replay",
+    "phishing_drill_send",
+  ],
+} as const satisfies Record<string, readonly ToolName[]>;

@@ -57,3 +57,14 @@ def test_failures_from_other_ips_do_not_match_ip_rule():
     # No single-IP burst (only 1 failure from this IP) and no single-actor
     # multi-IP pattern (three different actors).
     assert triage(event, related) is None
+
+
+def test_login_action_matching_is_case_insensitive():
+    event = make_event("e-50", "ConsoleLogin", "Failure", "203.0.113.7", "u1@bank.com")
+    related = [
+        make_event("e-51", "ConsoleLogin", "Failure", "203.0.113.7", "u2@bank.com"),
+        make_event("e-52", "ConsoleLogin", "Failure", "203.0.113.7", "u3@bank.com"),
+    ]
+    result = triage(event, related)
+    assert result is not None
+    assert result.severity == 7

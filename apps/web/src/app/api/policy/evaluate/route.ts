@@ -1,7 +1,16 @@
+import { timingSafeEqual } from "node:crypto";
 import { NextResponse } from "next/server";
-import { evaluate } from "@warden/policy-engine";
-import { adminSql } from "@/lib/db";
+import {
+  evaluate,
+  selectActiveScope,
+  TOOL_TIERS,
+  type PolicyVerdict,
+  type StoredScope,
+} from "@warden/policy-engine";
+import type { ScopeDocument } from "@warden/shared";
 import { appendAuditEntry } from "@warden/audit-log";
+import { adminSql } from "@/lib/db";
+import { verifyKeys } from "@/lib/scope-keys";
 
 type EvaluateBody = {
   customerId: string;
@@ -12,13 +21,7 @@ type EvaluateBody = {
   assetId?: string;
 };
 
-type ScopeRow = {
-  id: string;
-  window_start: Date;
-  window_end: Date;
-  revoked_at: Date | null;
-  allowed_techniques: string[];
-};
+type ScopeRow = StoredScope;
 
 type AssetRow = {
   id: string;
@@ -26,65 +29,106 @@ type AssetRow = {
   customer_id: string;
 };
 
+function isAuthorized(request: Request): boolean {
+  const expected = process.env.POLICY_API_TOKEN;
+  const header = request.headers.get("authorization");
+  if (!expected || !header?.startsWith("Bearer ")) return false;
+  const providedBytes = Buffer.from(header.slice("Bearer ".length));
+  const expectedBytes = Buffer.from(expected);
+  return (
+    providedBytes.length === expectedBytes.length &&
+    timingSafeEqual(providedBytes, expectedBytes)
+  );
+}
+
+function denied(tool: string, reason: string): PolicyVerdict {
+  return {
+    decision: "deny",
+    reason,
+    tier: TOOL_TIERS[tool as keyof typeof TOOL_TIERS] ?? -1,
+  };
+}
+
 export async function POST(request: Request) {
-  const body = (await request.json()) as EvaluateBody;
-  if (!body?.customerId || !body?.agent || !body?.tool) {
+  if (!isAuthorized(request)) {
+    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  }
+
+  let body: Partial<EvaluateBody> | null;
+  try {
+    body = (await request.json()) as Partial<EvaluateBody> | null;
+  } catch {
+    return NextResponse.json({ error: "invalid JSON" }, { status: 400 });
+  }
+
+  if (
+    !body ||
+    typeof body.customerId !== "string" ||
+    typeof body.agent !== "string" ||
+    typeof body.tool !== "string" ||
+    !body.customerId ||
+    !body.agent ||
+    !body.tool ||
+    (body.incidentId !== undefined && typeof body.incidentId !== "string") ||
+    (body.assetId !== undefined && typeof body.assetId !== "string") ||
+    (body.args !== undefined &&
+      (typeof body.args !== "object" ||
+        body.args === null ||
+        Array.isArray(body.args)))
+  ) {
     return NextResponse.json(
-      { error: "customerId, agent and tool are required" },
+      { error: "customerId, agent, tool and optional string IDs are required" },
       { status: 400 },
     );
   }
 
+  const input = body as EvaluateBody;
   const sql = adminSql();
 
   let asset: AssetRow | undefined;
-  if (body.assetId) {
+  if (input.assetId) {
     const assetRows = await sql`
       SELECT id, criticality, customer_id FROM assets
-      WHERE id = ${body.assetId} AND customer_id = ${body.customerId}
+      WHERE id = ${input.assetId} AND customer_id = ${input.customerId}
     `;
     const row = (assetRows as unknown as AssetRow[])[0];
     if (!row) {
-      const verdict = { decision: "deny", reason: "asset not found for customer" };
-      await recordDecision(sql, body, verdict);
+      const verdict = denied(input.tool, "asset not found for customer");
+      await recordDecision(sql, input, verdict);
       return NextResponse.json({ verdict });
     }
     asset = row;
   }
 
   const scopeRows = await sql`
-    SELECT s.id, s.window_start, s.window_end, s.revoked_at, s.allowed_techniques
-    FROM scopes s
-    WHERE s.customer_id = ${body.customerId}
-      AND s.revoked_at IS NULL
-      AND now() BETWEEN s.window_start AND s.window_end
-    ORDER BY s.created_at DESC
-    LIMIT 1
+    SELECT id, signature, document
+    FROM scopes
+    WHERE customer_id = ${input.customerId}
+      AND revoked_at IS NULL
+      AND now() BETWEEN window_start AND window_end
+    ORDER BY created_at DESC
   `;
-  const scope = (scopeRows as unknown as ScopeRow[])[0];
+  const scopes = scopeRows as unknown as ScopeRow[];
 
-  const scopeDoc = scope
-    ? {
-        scopeId: scope.id,
-        customerId: body.customerId,
-        allowedAssets: (
-          (await sql`SELECT asset_id FROM scope_assets WHERE scope_id = ${scope.id}`) as unknown as Array<{ asset_id: string }>
-        ).map((r) => r.asset_id),
-        allowedTechniques: scope.allowed_techniques,
-        windowStart: new Date(scope.window_start).toISOString(),
-        windowEnd: new Date(scope.window_end).toISOString(),
-        approver: "scope",
-        issuedAt: new Date(scope.window_start).toISOString(),
-      }
-    : undefined;
+  const selection = scopes.some((scope) => scope.document)
+    ? selectActiveScope(scopes, input.customerId, verifyKeys())
+    : {};
+  if (selection.error) {
+    const verdict = denied(input.tool, selection.error);
+    await recordDecision(sql, input, verdict);
+    return NextResponse.json({ verdict });
+  }
+  const scopeDoc: ScopeDocument | undefined = selection.scope;
 
   const verdict = evaluate({
-    agent: body.agent,
-    tool: body.tool,
-    args: body.args ?? {},
-    ...(body.incidentId !== undefined ? { incidentId: body.incidentId } : {}),
+    agent: input.agent,
+    customerId: input.customerId,
+    tool: input.tool,
+    args: input.args ?? {},
+    ...(input.incidentId !== undefined
+      ? { incidentId: input.incidentId }
+      : {}),
     ...(scopeDoc !== undefined ? { scope: scopeDoc } : {}),
-    scopeRevoked: false,
     ...(asset
       ? {
           asset: {
@@ -96,14 +140,14 @@ export async function POST(request: Request) {
       : {}),
   });
 
-  await recordDecision(sql, body, verdict);
+  await recordDecision(sql, input, verdict);
   return NextResponse.json({ verdict });
 }
 
 async function recordDecision(
   sql: ReturnType<typeof adminSql>,
   body: EvaluateBody,
-  verdict: { decision: string; reason: string },
+  verdict: PolicyVerdict,
 ) {
   await appendAuditEntry(sql, {
     customerId: body.customerId,
@@ -113,6 +157,7 @@ async function recordDecision(
       tool: body.tool,
       decision: verdict.decision,
       reason: verdict.reason,
+      tier: verdict.tier,
       incidentId: body.incidentId ?? null,
     },
   });

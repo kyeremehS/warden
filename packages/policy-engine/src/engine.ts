@@ -26,6 +26,7 @@ export type RateLimits = {
 
 export type PolicyInput = {
   agent: string;
+  customerId?: string;
   tool: string;
   args: Record<string, unknown>;
   incidentId?: string;

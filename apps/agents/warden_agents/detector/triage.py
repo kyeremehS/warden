@@ -24,7 +24,7 @@ def _is_failure(event: dict[str, Any]) -> bool:
 
 
 def _is_login(event: dict[str, Any]) -> bool:
-    action = str((event.get("payload") or {}).get("action", ""))
+    action = str((event.get("payload") or {}).get("action", "")).lower()
     return "login" in action or "signin" in action or "session.start" in action
 
 
@@ -37,6 +37,7 @@ def _actor(event: dict[str, Any]) -> str | None:
 
 
 CREDENTIAL_STUFFING_THRESHOLD = 3
+RULESET_VERSION = 1
 
 
 def triage(event: dict[str, Any], related: list[dict[str, Any]]) -> TriageResult | None:

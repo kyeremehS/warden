@@ -23,7 +23,7 @@ DECLARE
   setting_sql text := $setting$customer_id = current_setting('warden.customer_id', true)::uuid$setting$;
 BEGIN
   FOREACH t IN ARRAY ARRAY[
-    'customers', 'assets', 'scopes', 'events', 'incidents',
+    'assets', 'scopes', 'events', 'incidents',
     'actions', 'findings', 'audit_entries'
   ]
   LOOP
@@ -40,6 +40,8 @@ END $$;
 
 DO $$
 BEGIN
+  ALTER TABLE customers ENABLE ROW LEVEL SECURITY;
+  ALTER TABLE customers FORCE ROW LEVEL SECURITY;
   IF NOT EXISTS (
     SELECT 1 FROM pg_policies
     WHERE schemaname = 'public' AND tablename = 'customers' AND policyname = 'tenant_isolation'
@@ -52,51 +54,86 @@ END $$;
 
 DO $$
 BEGIN
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_policies
-    WHERE schemaname = 'public' AND tablename = 'scope_assets' AND policyname = 'tenant_isolation'
-  ) THEN
-    CREATE POLICY tenant_isolation ON scope_assets
-      USING (
-        EXISTS (
-          SELECT 1 FROM scopes s
-          WHERE s.id = scope_assets.scope_id
-            AND s.customer_id = current_setting('warden.customer_id', true)::uuid
-        )
-      );
-  END IF;
+  ALTER TABLE scope_assets ENABLE ROW LEVEL SECURITY;
+  ALTER TABLE scope_assets FORCE ROW LEVEL SECURITY;
+  DROP POLICY IF EXISTS tenant_isolation ON scope_assets;
+  CREATE POLICY tenant_isolation ON scope_assets
+    USING (
+      EXISTS (
+        SELECT 1 FROM scopes s
+        WHERE s.id = scope_assets.scope_id
+          AND s.customer_id = current_setting('warden.customer_id', true)::uuid
+      )
+      AND EXISTS (
+        SELECT 1 FROM assets a
+        WHERE a.id = scope_assets.asset_id
+          AND a.customer_id = current_setting('warden.customer_id', true)::uuid
+      )
+    )
+    WITH CHECK (
+      EXISTS (
+        SELECT 1 FROM scopes s
+        WHERE s.id = scope_assets.scope_id
+          AND s.customer_id = current_setting('warden.customer_id', true)::uuid
+      )
+      AND EXISTS (
+        SELECT 1 FROM assets a
+        WHERE a.id = scope_assets.asset_id
+          AND a.customer_id = current_setting('warden.customer_id', true)::uuid
+      )
+    );
 END $$;
 
 DO $$
 BEGIN
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_policies
-    WHERE schemaname = 'public' AND tablename = 'incident_events' AND policyname = 'tenant_isolation'
-  ) THEN
-    CREATE POLICY tenant_isolation ON incident_events
-      USING (
-        EXISTS (
-          SELECT 1 FROM incidents i
-          WHERE i.id = incident_events.incident_id
-            AND i.customer_id = current_setting('warden.customer_id', true)::uuid
-        )
-      );
-  END IF;
+  ALTER TABLE incident_events ENABLE ROW LEVEL SECURITY;
+  ALTER TABLE incident_events FORCE ROW LEVEL SECURITY;
+  DROP POLICY IF EXISTS tenant_isolation ON incident_events;
+  CREATE POLICY tenant_isolation ON incident_events
+    USING (
+      EXISTS (
+        SELECT 1 FROM incidents i
+        WHERE i.id = incident_events.incident_id
+          AND i.customer_id = current_setting('warden.customer_id', true)::uuid
+      )
+      AND EXISTS (
+        SELECT 1 FROM events e
+        WHERE e.id = incident_events.event_id
+          AND e.customer_id = current_setting('warden.customer_id', true)::uuid
+      )
+    )
+    WITH CHECK (
+      EXISTS (
+        SELECT 1 FROM incidents i
+        WHERE i.id = incident_events.incident_id
+          AND i.customer_id = current_setting('warden.customer_id', true)::uuid
+      )
+      AND EXISTS (
+        SELECT 1 FROM events e
+        WHERE e.id = incident_events.event_id
+          AND e.customer_id = current_setting('warden.customer_id', true)::uuid
+      )
+    );
 END $$;
 
 DO $$
 BEGIN
-  IF NOT EXISTS (
-    SELECT 1 FROM pg_policies
-    WHERE schemaname = 'public' AND tablename = 'incident_timeline' AND policyname = 'tenant_isolation'
-  ) THEN
-    CREATE POLICY tenant_isolation ON incident_timeline
-      USING (
-        EXISTS (
-          SELECT 1 FROM incidents i
-          WHERE i.id = incident_timeline.incident_id
-            AND i.customer_id = current_setting('warden.customer_id', true)::uuid
-        )
-      );
-  END IF;
+  ALTER TABLE incident_timeline ENABLE ROW LEVEL SECURITY;
+  ALTER TABLE incident_timeline FORCE ROW LEVEL SECURITY;
+  DROP POLICY IF EXISTS tenant_isolation ON incident_timeline;
+  CREATE POLICY tenant_isolation ON incident_timeline
+    USING (
+      EXISTS (
+        SELECT 1 FROM incidents i
+        WHERE i.id = incident_timeline.incident_id
+          AND i.customer_id = current_setting('warden.customer_id', true)::uuid
+      )
+    )
+    WITH CHECK (
+      EXISTS (
+        SELECT 1 FROM incidents i
+        WHERE i.id = incident_timeline.incident_id
+          AND i.customer_id = current_setting('warden.customer_id', true)::uuid
+      )
+    );
 END $$;

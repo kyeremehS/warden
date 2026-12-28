@@ -86,3 +86,84 @@ test("tenant connection sees only its own rows", async () => {
     }
   }
 });
+
+test("customer and join tables have forced row-level security", async () => {
+  const admin = postgres(URL, { max: 1 });
+  try {
+    const rows = (await admin`
+      SELECT relname, relrowsecurity, relforcerowsecurity
+      FROM pg_class
+      WHERE relname IN (
+        'customers', 'scope_assets', 'incident_events', 'incident_timeline'
+      )
+      ORDER BY relname
+    `) as unknown as Array<{
+      relname: string;
+      relrowsecurity: boolean;
+      relforcerowsecurity: boolean;
+    }>;
+    assert.deepEqual(
+      rows.map((row) => row.relname),
+      ["customers", "incident_events", "incident_timeline", "scope_assets"],
+    );
+    for (const row of rows) {
+      assert.equal(row.relrowsecurity, true, `${row.relname} RLS must be enabled`);
+      assert.equal(
+        row.relforcerowsecurity,
+        true,
+        `${row.relname} RLS must be forced`,
+      );
+    }
+  } finally {
+    await admin.end();
+  }
+});
+
+test("join policies reject cross-customer endpoints", async () => {
+  const admin = postgres(URL, { max: 1 });
+  const clients: postgres.Sql[] = [admin];
+  try {
+    const a = await seedTenant(admin, "join-a");
+    const b = await seedTenant(admin, "join-b");
+    clients.push(a.scoped, b.scoped);
+    const [scope] = (await admin`
+      INSERT INTO scopes (
+        customer_id, signature, window_start, window_end, approver
+      ) VALUES (
+        ${a.customerId}, 'pending', now() - interval '1 hour',
+        now() + interval '1 hour', 'test'
+      ) RETURNING id
+    `) as unknown as IdRow[];
+    const [incident] = (await admin`
+      INSERT INTO incidents (customer_id) VALUES (${a.customerId}) RETURNING id
+    `) as unknown as IdRow[];
+
+    await assert.rejects(
+      a.scoped`
+        INSERT INTO scope_assets (scope_id, asset_id)
+        VALUES (${scope.id}, ${b.assetId})
+      `,
+      (err: { code?: string }) => err.code === "42501",
+    );
+    await assert.rejects(
+      a.scoped`
+        INSERT INTO incident_events (incident_id, event_id)
+        VALUES (${incident.id}, ${b.eventId})
+      `,
+      (err: { code?: string }) => err.code === "42501",
+    );
+
+    await a.scoped`
+      INSERT INTO scope_assets (scope_id, asset_id)
+      VALUES (${scope.id}, ${a.assetId})
+    `;
+    await a.scoped`
+      INSERT INTO incident_events (incident_id, event_id)
+      VALUES (${incident.id}, ${a.eventId})
+    `;
+  } finally {
+    for (const client of clients.reverse()) {
+      await client.end().catch(() => {});
+    }
+  }
+});
